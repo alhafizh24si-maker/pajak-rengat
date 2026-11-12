@@ -33,6 +33,7 @@ const ChatInput = ({ onSend, disabled, isHumanMode = false, placeholder }) => {
   const dragDistanceRef = useRef(0);
   const startXRef = useRef(0);
   const scrollLeftRef = useRef(0);
+  const lastSendTimeRef = useRef(0);
 
   const checkScroll = () => {
     if (carouselRef.current) {
@@ -134,6 +135,14 @@ const ChatInput = ({ onSend, disabled, isHumanMode = false, placeholder }) => {
     const trimmed = inputValue.trim();
     if (!trimmed) return;
     if (disabled && !isHumanMode) return;
+
+    // Rate-limiting anti-spam: cegah spam klik/Enter beruntun (< 400ms)
+    const now = Date.now();
+    if (now - lastSendTimeRef.current < 400) {
+      return;
+    }
+    lastSendTimeRef.current = now;
+
     onSend(trimmed);
     setInputValue('');
   };
@@ -147,6 +156,14 @@ const ChatInput = ({ onSend, disabled, isHumanMode = false, placeholder }) => {
 
   const handlePromptClick = (text) => {
     if (disabled && !isHumanMode) return;
+
+    // Rate-limiting anti-spam chip klik
+    const now = Date.now();
+    if (now - lastSendTimeRef.current < 400) {
+      return;
+    }
+    lastSendTimeRef.current = now;
+
     onSend(text);
   };
 

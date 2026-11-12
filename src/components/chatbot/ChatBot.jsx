@@ -75,6 +75,11 @@ const ChatBot = ({ onMinimize, onClose, onClearChat, onNewBotMessage }) => {
   const contextTimerRef = useRef(null);
   const sessionInitialized = useRef(false);
 
+  // 🛡️ ANTI-SPAM & MESSAGE CONSOLIDATION ENGINE
+  const messageQueueRef = useRef([]);
+  const debounceTimerRef = useRef(null);
+  const isGeneratingRef = useRef(false);
+
   // ⚡ HELPER: Audio Notifikasi
   const playNotificationSound = useCallback(() => {
     if (document.visibilityState !== 'visible') {
@@ -238,7 +243,10 @@ const ChatBot = ({ onMinimize, onClose, onClearChat, onNewBotMessage }) => {
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    };
   }, []);
 
   const fetchOptions = async (parentId) => {
@@ -358,7 +366,131 @@ const ChatBot = ({ onMinimize, onClose, onClearChat, onNewBotMessage }) => {
     }, CONTEXT_TIMEOUT_MS);
   };
 
+  // 🛡️ FUNGSI EKSEKUSI RESPON KONSOLIDASI (1 BALASAN MENYELURUH UNTUK MENGATASI SPAM)
+  const processConsolidatedChat = async (consolidatedText, isMultiMessage = false) => {
+    isGeneratingRef.current = true;
+    setIsTyping(true);
+
+    try {
+      const lower = consolidatedText.toLowerCase().trim();
+
+      // 1. Deteksi apakah ini sapaan murni (seperti hanya mengetik "halo", "hai", "selamat pagi" tanpa pertanyaan)
+      const cleanGreetingCheck = lower.replace(/[^a-z0-9\s]/g, ' ').trim();
+      const isPureGreeting = fallbackResponses.greetings.some(g => {
+        return cleanGreetingCheck === g || cleanGreetingCheck === `${g} bot` || cleanGreetingCheck === `${g} min` || cleanGreetingCheck === `${g} admin`;
+      });
+
+      if (isPureGreeting) {
+        await addBotMessage(fallbackResponses.greetingResponse, { 
+          category: 'Konsultasi', 
+          priority: 'P4' 
+        });
+        fetchOptions(null);
+        return;
+      }
+
+      // 2. Deteksi lanjutan topik kontekstual (follow-up)
+      const followUp = detectFollowUp(consolidatedText, context);
+      if (followUp) {
+        const kbItem = knowledgeBase.find(k => k.id === followUp.topic || k.topic === followUp.topic);
+        if (kbItem) {
+          await addBotMessage(`(Lanjutan topik: ${kbItem.topic})\n\n${kbItem.answer}`, {
+            category: kbItem.category || 'Konsultasi',
+            priority: kbItem.priority || 'P3',
+          });
+          setContext(prev => ({
+            ...prev,
+            followUpCount: prev.followUpCount + 1,
+            lastInteraction: Date.now(),
+          }));
+          scheduleContextReset();
+          return;
+        }
+      }
+
+      // 3. Deteksi Navigasi Menu Pasti (angka menu 1 s.d. 6 atau sub-menu 1a, 1b, dst.)
+      const isStrictMenu = /^[1-6][a-c]?$/i.test(lower) || ['menu', 'layanan', 'opsi', 'pilihan'].includes(lower);
+      
+      if (isStrictMenu) {
+        const result = searchKnowledge(consolidatedText);
+        if (result.type === 'KNOWLEDGE_MATCH') {
+          await addBotMessage(result.answer, {
+            category: result.category || 'Konsultasi',
+            priority: result.priority || 'P3',
+            isTemplateUsed: true,
+          });
+
+          if (lower === '1') {
+            setLastMenuId(1);
+            fetchOptions(1);
+            setBreadcrumb(prev => [...prev, { id: 1, label: '1. Billing PPh Tanah / UMKM' }]);
+          }
+
+          setContext({
+            lastTopic: result.matchedId,
+            lastIntent: result.matchedTopic,
+            followUpCount: 0,
+            lastInteraction: Date.now(),
+          });
+          setNoMatchCount(0);
+          scheduleContextReset();
+          return;
+        }
+      }
+
+      // 4. INTEGRASI UTAMA GEMINI AI DENGAN MULTI-MESSAGE CONSOLIDATION
+      try {
+        const promptForAi = isMultiMessage
+          ? `Wajib Pajak mengirimkan beberapa pertanyaan/pesan secara berurutan:\n${consolidatedText}\n\nMohon jawab seluruh poin pertanyaan tersebut dalam SATU jawaban yang ramah, padat, terstruktur, dan solutif (jangan terpisah-pisah).`
+          : consolidatedText;
+
+        const aiResponse = await askGemini(promptForAi, messages);
+        await addBotMessage(aiResponse, {
+          category: 'Konsultasi AI',
+          priority: 'P3',
+        });
+      } catch (err) {
+        console.error('Error invoking Gemini:', err);
+        const result = searchKnowledge(consolidatedText);
+        if (result.type === 'KNOWLEDGE_MATCH') {
+          await addBotMessage(result.answer, {
+            category: result.category || 'Konsultasi',
+            priority: 'P3',
+            isTemplateUsed: true,
+          });
+        } else {
+          await addBotMessage('Maaf, saat ini asisten AI sedang dialihkan ke sistem cadangan. Silakan hubungi petugas via WhatsApp (0812-5000-213) atau pilih menu 1 s.d. 6.', {
+            category: 'Konsultasi AI',
+            priority: 'P3',
+          });
+        }
+      }
+      
+      fetchOptions(null);
+      setBreadcrumb([{ id: null, label: 'Beranda' }]);
+    } catch (err) {
+      console.error('Error in chat response pipeline:', err);
+    } finally {
+      isGeneratingRef.current = false;
+      setIsTyping(false);
+
+      // Jika ada pesan baru yang masuk saat bot sedang memproses jawaban
+      if (messageQueueRef.current.length > 0) {
+        const nextBatch = [...messageQueueRef.current];
+        messageQueueRef.current = [];
+        const nextUnique = Array.from(new Set(nextBatch.map(s => s.trim()))).filter(Boolean);
+        if (nextUnique.length > 0) {
+          setTimeout(() => {
+            processConsolidatedChat(nextUnique.join('\n'), nextUnique.length > 1);
+          }, 400);
+        }
+      }
+    }
+  };
+
   const handleFreeText = async (text) => {
+    if (!text || !text.trim()) return;
+
     if (isOffline) {
       // Periksa kecocokan di knowledge base lokal sebelum menolak offline
       const localResult = searchKnowledge(text);
@@ -383,6 +515,7 @@ const ChatBot = ({ onMinimize, onClose, onClearChat, onNewBotMessage }) => {
 
     if (navigator.vibrate) navigator.vibrate(50);
 
+    // Tampilkan pesan pengguna di layar obrolan seketika
     const userMsg = { 
       sender: 'USER', 
       text, 
@@ -390,7 +523,6 @@ const ChatBot = ({ onMinimize, onClose, onClearChat, onNewBotMessage }) => {
       timeString: formatTime(new Date()) 
     };
     setMessages(prev => [...prev, userMsg]);
-    setIsTyping(true);
 
     const detectedCategory = detectCategory(text);
     const detectedPriority = detectPriority(text, detectedCategory);
@@ -422,127 +554,71 @@ const ChatBot = ({ onMinimize, onClose, onClearChat, onNewBotMessage }) => {
           message: text.slice(0, 100),
         }).catch(err => console.warn('Supabase notification error:', err));
       }
-      // Berikan konfirmasi visual jelas agar pengguna tahu chat sedang menunggu petugas,
-      // bukan macet/tidak merespon
-      const waitNotice = {
-        sender: 'BOT',
-        text: '📨 Pesan Anda telah diteruskan ke antrean Petugas Loket/Helpdesk KPP Pratama Rengat. Petugas kami akan membalas di sini.\n\n*(Ingin jawaban instan otomatis? Klik tombol **"🤖 Kembali ke AI"** di bagian atas)*',
-        timestamp: Date.now(),
-        timeString: formatTime(new Date())
-      };
-      setMessages(prev => [...prev, waitNotice]);
+      setMessages(prev => {
+        const last = prev[prev.length - 1];
+        if (last && last.isHumanWaitNotice) return prev;
+        return [
+          ...prev,
+          {
+            sender: 'BOT',
+            text: '📨 Pesan Anda telah diteruskan ke antrean Petugas Loket/Helpdesk KPP Pratama Rengat. Petugas kami akan segera membalas di sini.\n\n*(Ingin jawaban instan otomatis? Klik tombol **"🤖 Kembali ke AI"** di bagian atas)*',
+            timestamp: Date.now(),
+            timeString: formatTime(new Date()),
+            isHumanWaitNotice: true,
+          }
+        ];
+      });
       return;
     }
 
-    const delay = Math.floor(Math.random() * (1000 - 500 + 1) + 500);
+    // 🛡️ ANTI-SPAM & MESSAGE CONSOLIDATION ENGINE
+    // Jika AI sedang sibuk merespons, tampung ke queue
+    if (isGeneratingRef.current) {
+      messageQueueRef.current.push(text);
+      return;
+    }
 
-    setTimeout(async () => {
-      try {
-        const lower = text.toLowerCase().trim();
+    // Tambahkan pesan ke antrian konsolidasi
+    messageQueueRef.current.push(text);
+    setIsTyping(true);
 
-        // 1. Deteksi apakah ini sapaan murni (seperti hanya mengetik "halo", "hai", "selamat pagi" tanpa pertanyaan)
-        const cleanGreetingCheck = lower.replace(/[^a-z0-9\s]/g, ' ').trim();
-        const isPureGreeting = fallbackResponses.greetings.some(g => {
-          return cleanGreetingCheck === g || cleanGreetingCheck === `${g} bot` || cleanGreetingCheck === `${g} min` || cleanGreetingCheck === `${g} admin`;
-        });
+    // Batalkan timer jika ada pesan baru dalam rentang debounce (800ms)
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
 
-        if (isPureGreeting) {
-          await addBotMessage(fallbackResponses.greetingResponse, { 
-            category: 'Konsultasi', 
-            priority: 'P4' 
-          });
-          fetchOptions(null);
-          return;
-        }
+    debounceTimerRef.current = setTimeout(async () => {
+      const rawBatch = [...messageQueueRef.current];
+      messageQueueRef.current = [];
 
-        // 2. Deteksi lanjutan topik kontekstual (follow-up)
-        const followUp = detectFollowUp(text, context);
-        if (followUp) {
-          const kbItem = knowledgeBase.find(k => k.id === followUp.topic || k.topic === followUp.topic);
-          if (kbItem) {
-            await addBotMessage(`(Lanjutan topik: ${kbItem.topic})\n\n${kbItem.answer}`, {
-              category: kbItem.category || 'Konsultasi',
-              priority: kbItem.priority || 'P3',
-            });
-            setContext(prev => ({
-              ...prev,
-              followUpCount: prev.followUpCount + 1,
-              lastInteraction: Date.now(),
-            }));
-            scheduleContextReset();
-            return;
-          }
-        }
-
-        // 3. Deteksi Navigasi Menu Pasti (angka menu 1 s.d. 6 atau sub-menu 1a, 1b, dst.)
-        const isStrictMenu = /^[1-6][a-c]?$/i.test(lower) || ['menu', 'layanan', 'opsi', 'pilihan'].includes(lower);
-        
-        if (isStrictMenu) {
-          const result = searchKnowledge(text);
-          if (result.type === 'KNOWLEDGE_MATCH') {
-            await addBotMessage(result.answer, {
-              category: result.category || 'Konsultasi',
-              priority: result.priority || 'P3',
-              isTemplateUsed: true,
-            });
-
-            if (lower === '1') {
-              setLastMenuId(1);
-              fetchOptions(1);
-              setBreadcrumb(prev => [...prev, { id: 1, label: '1. Billing PPh Tanah / UMKM' }]);
-            }
-
-            setContext({
-              lastTopic: result.matchedId,
-              lastIntent: result.matchedTopic,
-              followUpCount: 0,
-              lastInteraction: Date.now(),
-            });
-            setNoMatchCount(0);
-            scheduleContextReset();
-            return;
-          }
-        }
-
-        // 4. INTEGRASI UTAMA GEMINI AI
-        // Seluruh pertanyaan percakapan, konsultasi perpajakan, pertanyaan regulasi PP 20/2026,
-        // perhitungan, maupun bantuan umum langsung diproses oleh Google Gemini AI!
-        try {
-          const aiResponse = await askGemini(text, messages);
-          await addBotMessage(aiResponse, {
-            category: 'Konsultasi AI',
-            priority: 'P3',
-          });
-        } catch (err) {
-          console.error('Error invoking Gemini:', err);
-          // Fallback jika AI mengalami kendala koneksi
-          const result = searchKnowledge(text);
-          if (result.type === 'KNOWLEDGE_MATCH') {
-            await addBotMessage(result.answer, {
-              category: result.category || 'Konsultasi',
-              priority: 'P3',
-              isTemplateUsed: true,
-            });
-          } else {
-            await addBotMessage('Maaf, saat ini asisten AI sedang dialihkan ke sistem cadangan. Silakan hubungi petugas via WhatsApp (0812-5000-213) atau pilih menu 1 s.d. 6.', {
-              category: 'Konsultasi AI',
-              priority: 'P3',
-            });
-          }
-        }
-        
-        // Tetap kembalikan opsi menu beranda di bawah jawaban AI
-        fetchOptions(null);
-        setBreadcrumb([{ id: null, label: 'Beranda' }]);
-      } catch (err) {
-        console.error('Error in chat response pipeline:', err);
-      } finally {
+      if (rawBatch.length === 0) {
         setIsTyping(false);
+        return;
       }
-    }, delay);
+
+      // Saring duplikasi jika pengguna mengirim kata yang sama berulang kali (spam)
+      const uniqueBatch = Array.from(new Set(rawBatch.map(s => s.trim()))).filter(Boolean);
+
+      if (uniqueBatch.length === 0) {
+        setIsTyping(false);
+        return;
+      }
+
+      const consolidatedText = uniqueBatch.length === 1
+        ? uniqueBatch[0]
+        : uniqueBatch.join('\n');
+
+      await processConsolidatedChat(consolidatedText, uniqueBatch.length > 1);
+    }, 800);
   };
 
   const handleOptionClick = async (opt, fromQueue = false) => {
+    // Batalkan debounce antrian teks jika pengguna beralih menekan tombol opsi
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+      messageQueueRef.current = [];
+    }
     if (isOffline && !fromQueue) {
       // Jika offline dan tidak ada balasan lokal, baru masukkan antrean
       if (!opt.reply_text && !opt.replyText) {
