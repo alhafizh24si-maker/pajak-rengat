@@ -64,11 +64,11 @@ const FloatingWhatsApp = () => {
   const [selectedTemplateId, setSelectedTemplateId] = useState(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(true);
-  const [hasDragged, setHasDragged] = useState(false);
 
   const inputRef = useRef(null);
   const chipsRef = useRef(null);
   const isDraggingRef = useRef(false);
+  const dragDistanceRef = useRef(0);
   const startXRef = useRef(0);
   const scrollLeftRef = useRef(0);
 
@@ -109,25 +109,28 @@ const FloatingWhatsApp = () => {
   const handleMouseDown = (e) => {
     if (!chipsRef.current) return;
     isDraggingRef.current = true;
-    setHasDragged(false);
+    dragDistanceRef.current = 0;
     startXRef.current = e.pageX - chipsRef.current.offsetLeft;
     scrollLeftRef.current = chipsRef.current.scrollLeft;
   };
 
   const handleMouseMove = (e) => {
     if (!isDraggingRef.current || !chipsRef.current) return;
-    e.preventDefault();
     const x = e.pageX - chipsRef.current.offsetLeft;
     const walk = (x - startXRef.current) * 1.35;
+    dragDistanceRef.current = Math.abs(walk);
     if (Math.abs(walk) > 4) {
-      setHasDragged(true);
+      e.preventDefault();
+      chipsRef.current.scrollLeft = scrollLeftRef.current - walk;
+      checkScroll();
     }
-    chipsRef.current.scrollLeft = scrollLeftRef.current - walk;
-    checkScroll();
   };
 
   const handleMouseUpOrLeave = () => {
     isDraggingRef.current = false;
+    setTimeout(() => {
+      dragDistanceRef.current = 0;
+    }, 120);
   };
 
   const handleSend = () => {
@@ -529,7 +532,7 @@ const FloatingWhatsApp = () => {
                     key={tpl.id}
                     type="button"
                     onClick={() => {
-                      if (hasDragged) return;
+                      if (dragDistanceRef.current > 10) return;
                       handleSelectTemplate(tpl);
                     }}
                     className={`wa-template-chip ${

@@ -25,12 +25,12 @@ const ChatInput = ({ onSend, disabled, isHumanMode = false, placeholder }) => {
   const [voiceSupported, setVoiceSupported] = useState(false);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(true);
-  const [hasDragged, setHasDragged] = useState(false);
 
   const recognitionRef = useRef(null);
   const inputRef = useRef(null);
   const carouselRef = useRef(null);
   const isDraggingRef = useRef(false);
+  const dragDistanceRef = useRef(0);
   const startXRef = useRef(0);
   const scrollLeftRef = useRef(0);
 
@@ -94,25 +94,29 @@ const ChatInput = ({ onSend, disabled, isHumanMode = false, placeholder }) => {
   const handleMouseDown = (e) => {
     if (!carouselRef.current) return;
     isDraggingRef.current = true;
-    setHasDragged(false);
+    dragDistanceRef.current = 0;
     startXRef.current = e.pageX - carouselRef.current.offsetLeft;
     scrollLeftRef.current = carouselRef.current.scrollLeft;
   };
 
   const handleMouseMove = (e) => {
     if (!isDraggingRef.current || !carouselRef.current) return;
-    e.preventDefault();
     const x = e.pageX - carouselRef.current.offsetLeft;
     const walk = (x - startXRef.current) * 1.35;
+    dragDistanceRef.current = Math.abs(walk);
     if (Math.abs(walk) > 4) {
-      setHasDragged(true);
+      e.preventDefault();
+      carouselRef.current.scrollLeft = scrollLeftRef.current - walk;
+      checkScroll();
     }
-    carouselRef.current.scrollLeft = scrollLeftRef.current - walk;
-    checkScroll();
   };
 
   const handleMouseUpOrLeave = () => {
     isDraggingRef.current = false;
+    // Beri jeda sangat singkat agar event onClick tahu apakah barusan drag nyata atau klik biasa
+    setTimeout(() => {
+      dragDistanceRef.current = 0;
+    }, 120);
   };
 
   const toggleVoice = () => {
@@ -351,7 +355,7 @@ const ChatInput = ({ onSend, disabled, isHumanMode = false, placeholder }) => {
                   type="button"
                   className="quick-prompt-chip"
                   onClick={() => {
-                    if (hasDragged) return;
+                    if (dragDistanceRef.current > 10) return;
                     handlePromptClick(prompt.text);
                   }}
                   disabled={disabled}
