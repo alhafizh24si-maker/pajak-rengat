@@ -1,7 +1,10 @@
 import { supabase } from '../lib/supabase';
-import { responseTemplates } from '../data/templates';
+import { templateCategories } from '../data/templates';
 
-const unavailable = (message = 'Supabase belum tersedia') => ({ data: null, error: new Error(message) });
+const unavailable = (message = 'Supabase belum dikonfigurasi. Isi VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY di .env.local') => ({
+  data: null,
+  error: new Error(message),
+});
 
 // ═══════════════════════════════════════════════════
 // HELPER & UTILS
@@ -40,11 +43,32 @@ const validateRole = (role) => {
   return { isValid: true };
 };
 
+const priorityToInt = (val) => {
+  if (typeof val === 'number' && !Number.isNaN(val)) return val;
+  const s = String(val || '').toUpperCase().trim();
+  if (s === 'P1') return 10;
+  if (s === 'P2') return 5;
+  if (s === 'P3') return 3;
+  if (s === 'P4') return 1;
+  const parsed = Number.parseInt(s, 10);
+  return Number.isNaN(parsed) ? 5 : parsed;
+};
+
+const intToPriorityLabel = (val) => {
+  if (typeof val === 'string' && /^P[1-4]$/i.test(val.trim())) return val.trim().toUpperCase();
+  const num = Number(val);
+  if (Number.isNaN(num)) return 'P3';
+  if (num >= 8) return 'P1';
+  if (num >= 4) return 'P2';
+  return 'P3';
+};
+
 const normalizeTemplate = (row) => ({
   id: row.id,
   category: row.category || 'Umum',
   title: row.title || '',
-  priority: String(row.priority || 'P3'),
+  priority: intToPriorityLabel(row.priority),
+  priorityValue: typeof row.priority === 'number' ? row.priority : priorityToInt(row.priority),
   tags: Array.isArray(row.keywords) ? row.keywords : (Array.isArray(row.tags) ? row.tags : []),
   usageCount: Number(row.use_count ?? row.usage_count ?? row.usageCount ?? 0),
   template: row.content || row.template || '',
@@ -293,144 +317,199 @@ export async function processMessage(sessionId, text, channel = 'web') {
 }
 
 export async function getTemplates({ search = '', category = 'Semua', favorite = false } = {}) {
-  if (!supabase) return { templates: responseTemplates, error: new Error('Supabase belum dikonfigurasi') };
-  let query = supabase.from('templates').select('*').eq('is_active', true).order('use_count', { ascending: false });
-  if (search) query = query.or(`title.ilike.%${search}%,content.ilike.%${search}%`);
-  if (category && category !== 'Semua') query = query.eq('category', category);
-  if (favorite) query = query.eq('is_favorite', true);
-  const { data, error } = await query;
-  return { templates: error || !data ? responseTemplates : data.map(normalizeTemplate), error };
+  if (!supabase) {
+    return { templates: [], error: new Error('Supabase belum dikonfigurasi.') };
+  }
+
+  try {
+    let query = supabase
+      .from('templates')
+      .select('*')
+      .eq('is_active', true)
+      .order('created_at', { ascending: false });
+
+    if (search && search.trim()) {
+      const q = search.trim();
+      query = query.or(`title.ilike.%${q}%,content.ilike.%${q}%,category.ilike.%${q}%`);
+    }
+    if (category && category !== 'Semua') {
+      query = query.eq('category', category);
+    }
+    if (favorite) {
+      query = query.eq('is_favorite', true);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      return { templates: [], error };
+    }
+    return { templates: (data || []).map(normalizeTemplate), error: null };
+  } catch (err) {
+    return { templates: [], error: err };
+  }
 }
 
 export async function updateTemplate(id, updates) {
-  if (!supabase || id.startsWith('TPL-')) {
-    // Fallback if no Supabase or if editing a mock template: just return mock success
-    console.warn('Menggunakan mock update untuk template:', id);
-    const index = responseTemplates.findIndex(t => t.id === id);
-    if (index !== -1) {
-      responseTemplates[index] = { ...responseTemplates[index], ...updates };
-    }
-    return { data: { id, ...updates }, error: null };
-  }
-  
-  const payload = {};
+  if (!supabase) return unavailable();
+  if (!id) return { data: null, error: new Error('ID template tidak valid') };
+
+  const payload = {
+    updated_at: new Date().toISOString(),
+  };
   if (updates.title !== undefined) payload.title = updates.title;
   if (updates.category !== undefined) payload.category = updates.category;
+  if (updates.priority !== undefined) payload.priority = priorityToInt(updates.priority);
   if (updates.tags !== undefined) payload.keywords = updates.tags;
+  if (updates.keywords !== undefined) payload.keywords = updates.keywords;
   if (updates.template !== undefined) payload.content = updates.template;
-  
-  const { data, error } = await supabase.from('templates').update(payload).eq('id', id).select();
-  if (error) {
-    console.error('Supabase update error:', error, 'Payload:', payload, 'ID:', id);
-  }
-  return { data: error || !data ? null : data.map(normalizeTemplate)[0], error };
+  if (updates.content !== undefined) payload.content = updates.content;
+  if (updates.isFavorite !== undefined) payload.is_favorite = Boolean(updates.isFavorite);
 
+  const { data, error } = await supabase
+    .from('templates')
+    .update(payload)
+    .eq('id', id)
+    .select()
+    .single();
+
+  return { data: error || !data ? null : normalizeTemplate(data), error };
 }
 
 export async function getSessionMessages(sessionId) {
   if (!supabase) return [];
-  const { data, error } = await supabase.from('chat_messages').select('*').eq('session_id', sessionId).order('created_at', { ascending: true });
+  const { data, error } = await supabase
+    .from('chat_messages')
+    .select('*')
+    .eq('session_id', sessionId)
+    .order('created_at', { ascending: true });
   if (error) throw error;
   return data || [];
 }
 
 export async function getAllCategories() {
-  if (!supabase) return [...new Set(responseTemplates.map((template) => template.category))];
+  if (!supabase) return templateCategories;
   const { data, error } = await supabase.from('templates').select('category').eq('is_active', true);
-  if (error || !data) return [...new Set(responseTemplates.map((template) => template.category))];
-  return [...new Set(data.map((row) => row.category))];
+  if (error || !data) return templateCategories;
+  return ['Semua', ...new Set(data.map((row) => row.category).filter(Boolean))];
 }
 
 export async function createTemplate(template) {
-  const newTplObj = {
-    id: 'TPL-' + Date.now().toString(36).toUpperCase(),
-    title: template.title || 'Template Baru',
-    category: template.category || 'Umum',
-    template: template.content || template.template || '',
-    content: template.content || template.template || '',
-    tags: Array.isArray(template.keywords) ? template.keywords : (Array.isArray(template.tags) ? template.tags : []),
-    priority: template.priority || 'P3',
-    is_favorite: Boolean(template.isFavorite),
-    is_active: true,
-    usageCount: 0,
-  };
+  if (!supabase) return unavailable();
 
-  if (!supabase) {
-    responseTemplates.unshift(newTplObj);
-    return { data: newTplObj, error: null };
+  const title = (template.title || '').trim();
+  const content = (template.content || template.template || '').trim();
+  if (!title || !content) {
+    return { data: null, error: new Error('Judul dan isi template wajib diisi.') };
   }
 
+  // Gunakan UUID valid agar kompatibel baik dengan kolom id bertipe UUID maupun TEXT di Supabase
+  const generatedId =
+    template.id ||
+    (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+          const r = (Math.random() * 16) | 0;
+          const v = c === 'x' ? r : (r & 0x3) | 0x8;
+          return v.toString(16);
+        }));
+
+  const keywords = Array.isArray(template.keywords)
+    ? template.keywords
+    : Array.isArray(template.tags)
+      ? template.tags
+      : [];
+
+  const now = new Date().toISOString();
+
   try {
-    const { data, error } = await supabase.from('templates').insert({
-      title: template.title,
-      category: template.category || 'Umum',
-      content: template.content || template.template,
-      keywords: Array.isArray(template.keywords) ? template.keywords : (Array.isArray(template.tags) ? template.tags : []),
-      priority: template.priority || 'P3',
-      is_favorite: Boolean(template.isFavorite),
-      is_active: true
-    }).select().single();
+    const { data, error } = await supabase
+      .from('templates')
+      .insert({
+        id: generatedId,
+        title,
+        category: template.category || 'Umum',
+        content,
+        keywords,
+        priority: priorityToInt(template.priority || 'P3'),
+        use_count: 0,
+        is_favorite: Boolean(template.isFavorite),
+        is_active: true,
+        created_at: now,
+        updated_at: now,
+      })
+      .select()
+      .single();
 
     if (error) {
-      console.warn('[createTemplate] Supabase insert fallback to local:', error.message);
-      responseTemplates.unshift(newTplObj);
-      return { data: newTplObj, error: null };
+      return { data: null, error };
     }
 
     return { data: normalizeTemplate(data), error: null };
   } catch (err) {
-    console.warn('[createTemplate] Exception, fallback to local:', err?.message || err);
-    responseTemplates.unshift(newTplObj);
-    return { data: newTplObj, error: null };
+    return { data: null, error: err };
   }
 }
 
-
 export async function deleteTemplate(id) {
-  if (!supabase) throw new Error('Supabase belum dikonfigurasi');
-  return supabase.from('templates').update({ is_active: false }).eq('id', id);
+  if (!supabase) return unavailable();
+  return supabase.from('templates').delete().eq('id', id);
+}
+
+export async function resetAllTemplates() {
+  if (!supabase) return unavailable();
+  return supabase.from('templates').delete().not('id', 'is', null);
 }
 
 export async function toggleFavorite(id, isFavorite) {
-  if (!supabase) throw new Error('Supabase belum dikonfigurasi');
-  return supabase.from('templates').update({ is_favorite: isFavorite }).eq('id', id);
+  if (!supabase) return unavailable();
+  return supabase
+    .from('templates')
+    .update({ is_favorite: Boolean(isFavorite), updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .select()
+    .single();
 }
 
 export async function submitSatisfactionSurvey({ sessionId, rating, feedback = '', tags = [] }) {
   if (!supabase) {
-    console.warn('[submitSatisfactionSurvey] Supabase belum aktif, menyimpan survei lokal.');
-    return { data: { sessionId, rating, feedback, tags }, error: null };
+    return unavailable('Supabase belum aktif, survei tidak dapat disimpan ke database.');
   }
   try {
     const combinedFeedback = [
       Array.isArray(tags) && tags.length > 0 ? `[${tags.join(', ')}]` : '',
-      feedback ? feedback.trim() : ''
-    ].filter(Boolean).join(' ');
+      feedback ? feedback.trim() : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
 
     const { data, error } = await supabase
       .from('chat_sessions')
-      .upsert({
-        session_id: sessionId,
-        csat_rating: rating,
-        feedback: combinedFeedback || null,
-        rated_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
-      }, { onConflict: 'session_id' });
+      .upsert(
+        {
+          session_id: sessionId,
+          csat_rating: rating,
+          feedback: combinedFeedback || null,
+          rated_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'session_id' }
+      );
 
     if (error) {
       console.warn('[submitSatisfactionSurvey] Supabase upsert notice:', error?.message);
       return { data: null, error };
     }
 
-    // Catat pesan sistem ke chat_messages agar tampil di percakapan admin
-    await supabase.from('chat_messages').insert([{
-      session_id: sessionId,
-      role: 'system',
-      text: `⭐ Wajib Pajak memberikan penilaian IKM: ${rating}/5 Bintang.${combinedFeedback ? ` Ulasan: "${combinedFeedback}"` : ''}`,
-      content: `⭐ Wajib Pajak memberikan penilaian IKM: ${rating}/5 Bintang.${combinedFeedback ? ` Ulasan: "${combinedFeedback}"` : ''}`,
-      created_at: new Date().toISOString(),
-      message_status: 'sent'
-    }]);
+    await supabase.from('chat_messages').insert([
+      {
+        session_id: sessionId,
+        role: 'system',
+        text: `⭐ Wajib Pajak memberikan penilaian IKM: ${rating}/5 Bintang.${combinedFeedback ? ` Ulasan: "${combinedFeedback}"` : ''}`,
+        content: `⭐ Wajib Pajak memberikan penilaian IKM: ${rating}/5 Bintang.${combinedFeedback ? ` Ulasan: "${combinedFeedback}"` : ''}`,
+        created_at: new Date().toISOString(),
+        message_status: 'sent',
+      },
+    ]);
 
     return { data, error: null };
   } catch (err) {
@@ -441,44 +520,96 @@ export async function submitSatisfactionSurvey({ sessionId, rating, feedback = '
 
 export async function getDashboardStats(period = 30) {
   if (!supabase) throw new Error('Supabase belum dikonfigurasi');
-  const since = new Date(Date.now() - Number(period) * 86400000).toISOString();
-  const [sessionsResult, matchedResult, unmatchedResult, topTemplatesResult, countResult] = await Promise.all([
-    supabase.from('chat_sessions').select('*').gte('started_at', since).order('started_at', { ascending: false }),
-    supabase.from('chat_messages').select('role, confidence_score, created_at, category').gte('created_at', since).eq('role', 'bot'),
-    supabase.from('chat_sessions').select('session_id, channel, updated_at').gte('updated_at', since).eq('status', 'unmatched'),
+  const isAll = String(period) === 'all';
+  const since = isAll ? null : new Date(Date.now() - Number(period) * 86400000).toISOString();
+
+  let sessionsQuery = supabase.from('chat_sessions').select('*').order('started_at', { ascending: false });
+  if (since) sessionsQuery = sessionsQuery.gte('started_at', since);
+
+  let botMsgQuery = supabase
+    .from('chat_messages')
+    .select('role, confidence_score, created_at, category, is_template_used')
+    .eq('role', 'bot');
+  if (since) botMsgQuery = botMsgQuery.gte('created_at', since);
+
+  const [sessionsResult, botMsgResult, topTemplatesResult, countResult, statusChatResult] = await Promise.all([
+    sessionsQuery,
+    botMsgQuery,
     supabase.from('templates').select('*').eq('is_active', true).order('use_count', { ascending: false }).limit(5),
     supabase.from('templates').select('id', { count: 'exact', head: true }).eq('is_active', true),
+    supabase.from('status_chat').select('*').order('updated_at', { ascending: false }).limit(20),
   ]);
-  const firstError = [sessionsResult, matchedResult, unmatchedResult, topTemplatesResult].find((result) => result.error)?.error;
+
+  const firstError = [sessionsResult, botMsgResult, topTemplatesResult, countResult].find((r) => r.error)?.error;
   if (firstError) throw firstError;
+
+  const waDevices = statusChatResult?.error ? [] : (statusChatResult?.data || []);
+
   const sessions = sessionsResult.data || [];
-  const matched = matchedResult.data || [];
+  const botMessages = botMsgResult.data || [];
+
   const totalUserMsg = sessions.reduce((sum, session) => sum + (session.message_count || 0), 0);
   const totalMatched = sessions.reduce((sum, session) => sum + (session.matched_count || 0), 0);
-  const responseTimes = sessions.map((session) => session.first_response_ms).filter(Boolean);
-  const catMap = {};
-  matched.forEach((event) => { if (event.category) catMap[event.category] = (catMap[event.category] || 0) + 1; });
-  const channelMap = {};
-  sessions.forEach((session) => { channelMap[session.channel] = (channelMap[session.channel] || 0) + 1; });
+  const responseTimes = sessions.map((session) => session.first_response_ms).filter((v) => Number(v) > 0);
 
-  // ⚡ Perhitungan Indeks Kepuasan Masyarakat (IKM / CSAT Rating)
+  // Distribusi kategori riil dari sesi & pesan bot
+  const catMap = {};
+  botMessages.forEach((event) => {
+    if (event.category) catMap[event.category] = (catMap[event.category] || 0) + 1;
+  });
+  if (Object.keys(catMap).length === 0) {
+    sessions.forEach((s) => {
+      const cat = s.primary_category || 'Lainnya';
+      catMap[cat] = (catMap[cat] || 0) + 1;
+    });
+  }
+
+  // Distribusi kanal masuk (Website vs WhatsApp)
+  const channelMap = {};
+  sessions.forEach((session) => {
+    const ch = session.channel || 'web';
+    channelMap[ch] = (channelMap[ch] || 0) + 1;
+  });
+
+  // Tren 7 hari terakhir riil dari chat_sessions
+  const dayNames = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  const dailyBuckets = [];
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  for (let i = 6; i >= 0; i -= 1) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    const isoDate = d.toISOString().slice(0, 10);
+    dailyBuckets.push({
+      dateKey: isoDate,
+      label: dayNames[d.getDay()],
+      count: 0,
+    });
+  }
+  sessions.forEach((s) => {
+    if (!s.started_at) return;
+    const key = new Date(s.started_at).toISOString().slice(0, 10);
+    const bucket = dailyBuckets.find((b) => b.dateKey === key);
+    if (bucket) bucket.count += 1;
+  });
+  const maxDaily = Math.max(1, ...dailyBuckets.map((b) => b.count));
+  const dailyTrend = dailyBuckets.map((b) => ({
+    ...b,
+    pct: b.count === 0 ? 4 : Math.max(12, Math.round((b.count / maxDaily) * 100)),
+  }));
+
+  // Perhitungan Indeks Kepuasan Masyarakat (IKM / CSAT Rating) murni dari Supabase
   const ratedSessions = sessions.filter((s) => s.csat_rating != null && Number(s.csat_rating) > 0);
   const totalRatings = ratedSessions.length;
   const sumRatings = ratedSessions.reduce((acc, s) => acc + Number(s.csat_rating), 0);
-  const avgCsat = totalRatings > 0 ? (sumRatings / totalRatings).toFixed(1) : (sessions.length > 0 ? '4.8' : '4.8');
+  const avgCsatNum = totalRatings > 0 ? sumRatings / totalRatings : 0;
+  const avgCsat = totalRatings > 0 ? avgCsatNum.toFixed(1) : '0.0';
 
   const ratingDistribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-  if (totalRatings > 0) {
-    ratedSessions.forEach((s) => {
-      const r = Math.min(5, Math.max(1, Math.round(Number(s.csat_rating))));
-      ratingDistribution[r] = (ratingDistribution[r] || 0) + 1;
-    });
-  } else {
-    // Standar mutu baseline KPP Pratama Rengat
-    ratingDistribution[5] = Math.max(1, Math.round(sessions.length * 0.78));
-    ratingDistribution[4] = Math.max(0, Math.round(sessions.length * 0.18));
-    ratingDistribution[3] = Math.max(0, Math.round(sessions.length * 0.04));
-  }
+  ratedSessions.forEach((s) => {
+    const r = Math.min(5, Math.max(1, Math.round(Number(s.csat_rating))));
+    ratingDistribution[r] = (ratingDistribution[r] || 0) + 1;
+  });
 
   const recentFeedbacks = sessions
     .filter((s) => s.feedback && typeof s.feedback === 'string' && s.feedback.trim())
@@ -492,46 +623,84 @@ export async function getDashboardStats(period = 30) {
     }))
     .slice(0, 10);
 
+  const matchRateVal = totalUserMsg
+    ? Math.min(100, Math.round((totalMatched / totalUserMsg) * 100))
+    : 0;
+
   return {
     kpi: {
       totalSessions: { value: sessions.length, change: 0 },
       resolvedSessions: { value: sessions.filter((session) => session.status === 'resolved').length, change: 0 },
-      matchRate: { value: totalUserMsg ? Math.round((totalMatched / totalUserMsg) * 100) : 0, change: 0 },
-      avgResponseTime: { value: responseTimes.length ? Math.round(responseTimes.reduce((sum, value) => sum + value, 0) / responseTimes.length) : 0, change: 0 },
+      matchRate: { value: matchRateVal, change: 0 },
+      avgResponseTime: {
+        value: responseTimes.length
+          ? Math.round(responseTimes.reduce((sum, value) => sum + value, 0) / responseTimes.length)
+          : 0,
+        change: 0,
+      },
       escalatedSessions: { value: sessions.filter((session) => session.status === 'escalated').length },
       csat: {
         score: avgCsat,
         total: totalRatings,
-        percentage: Math.min(100, Math.round((Number(avgCsat) / 5) * 100)),
-        grade: Number(avgCsat) >= 4.5 ? 'Sangat Baik (A)' : Number(avgCsat) >= 4.0 ? 'Baik (B)' : 'Cukup (C)',
+        percentage: totalRatings > 0 ? Math.min(100, Math.round((avgCsatNum / 5) * 100)) : 0,
+        grade:
+          totalRatings === 0
+            ? 'Belum Ada Data'
+            : avgCsatNum >= 4.5
+              ? 'Sangat Baik (A)'
+              : avgCsatNum >= 4.0
+                ? 'Baik (B)'
+                : 'Cukup (C)',
       },
     },
+    dailyTrend,
     csatBreakdown: ratingDistribution,
     recentFeedbacks,
-    categoryDistribution: Object.entries(catMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value),
-    channelDistribution: Object.entries(channelMap).map(([name, value]) => ({ name: name === 'web' ? 'Website' : name === 'whatsapp' ? 'WhatsApp' : name, value })),
+    categoryDistribution: Object.entries(catMap)
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value),
+    channelDistribution: Object.entries(channelMap).map(([name, value]) => ({
+      name: name === 'web' || name === 'web_widget' ? 'Website' : name === 'whatsapp' ? 'WhatsApp' : name,
+      value,
+    })),
     sessions,
+    waDevices,
     topTemplates: (topTemplatesResult.data || []).map(normalizeTemplate),
-    recentUnmatched: (unmatchedResult.data || []).map((session) => ({ sessionId: session.session_id, channel: session.channel, timestamp: session.updated_at, lastMessages: [] })),
     totalTemplates: countResult.count || 0,
-    pendingEscalations: sessions.filter((session) => session.status === 'escalated').length,
   };
 }
 
+let channelSeq = 0;
+const uniqueChannel = (prefix) => `${prefix}:${Date.now()}:${++channelSeq}`;
+
 export function subscribeToNewChats(callback) {
   if (!supabase) return null;
-  return supabase.channel('public:chat_sessions').on('postgres_changes', { event: '*', schema: 'public', table: 'chat_sessions' }, (payload) => callback(payload.new)).subscribe();
+  return supabase
+    .channel(uniqueChannel('public:chat_sessions'))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_sessions' }, (payload) => callback(payload.new))
+    .subscribe();
 }
 
 export function subscribeToNewMessages(callback) {
   if (!supabase) return null;
-  return supabase.channel('public:chat_messages').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, (payload) => callback(payload.new)).subscribe();
+  return supabase
+    .channel(uniqueChannel('public:chat_messages'))
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, (payload) => callback(payload.new))
+    .subscribe();
+}
+
+export function subscribeToTemplates(callback) {
+  if (!supabase) return null;
+  return supabase
+    .channel(uniqueChannel('public:templates'))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'templates' }, (payload) => callback(payload))
+    .subscribe();
 }
 
 export function subscribeToSessionMessages(sessionId, callback) {
   if (!supabase || !sessionId) return null;
   return supabase
-    .channel(`session_msgs:${sessionId}`)
+    .channel(uniqueChannel(`session_msgs:${sessionId}`))
     .on(
       'postgres_changes',
       {
@@ -548,7 +717,7 @@ export function subscribeToSessionMessages(sessionId, callback) {
 export function subscribeToSessionStatus(sessionId, callback) {
   if (!supabase || !sessionId) return null;
   return supabase
-    .channel(`session_status:${sessionId}`)
+    .channel(uniqueChannel(`session_status:${sessionId}`))
     .on(
       'postgres_changes',
       {

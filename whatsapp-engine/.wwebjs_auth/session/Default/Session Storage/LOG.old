@@ -1,2 +1,3 @@
-2026/09/11-14:23:44.499 337c Creating DB C:\pajak-rengat\whatsapp-engine\.wwebjs_auth\session\Default\Session Storage since it was missing.
-2026/09/11-14:23:44.524 337c Reusing MANIFEST C:\pajak-rengat\whatsapp-engine\.wwebjs_auth\session\Default\Session Storage/MANIFEST-000001
+2026/12/11-15:32:44.783 315c Reusing MANIFEST C:\pajak-rengat\whatsapp-engine\.wwebjs_auth\session\Default\Session Storage/MANIFEST-000001
+2026/12/11-15:32:44.799 315c Recovering log #3
+2026/12/11-15:32:44.802 315c Reusing old log C:\pajak-rengat\whatsapp-engine\.wwebjs_auth\session\Default\Session Storage/000003.log 

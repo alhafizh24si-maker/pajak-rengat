@@ -79,32 +79,64 @@ export const ESCALATION_TRIGGERS = [
   'manusia',
   'operator',
   'bantuan langsung',
-  'helpdesk'
+  'helpdesk',
+  'cs'
 ];
+
+export const RESET_AI_TRIGGERS = [
+  'kembali ke ai',
+  'mode ai',
+  'aktifkan ai',
+  'chat ai',
+  'selesai petugas'
+];
+
+const EXACT_ONLY_TRIGGERS = new Set([
+  '1', '1a', '1b', '1c', '2', '3', '4', '5', '6', 'cs', 'admin'
+]);
+
+function matchesTrigger(cleanedText, trigger) {
+  if (EXACT_ONLY_TRIGGERS.has(trigger)) {
+    return cleanedText === trigger;
+  }
+  // Gunakan batas kata agar kata singkat seperti 'spt' atau 'skb' tidak bentrok di dalam kata lain
+  const escaped = trigger.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const wordRegex = new RegExp(`(^|\\s|[.,!?/])${escaped}($|\\s|[.,!?/])`, 'i');
+  return cleanedText === trigger || wordRegex.test(cleanedText);
+}
+
+export function isResetToAiCommand(queryText) {
+  if (!queryText || typeof queryText !== 'string') return false;
+  const cleaned = queryText.toLowerCase().trim();
+  return RESET_AI_TRIGGERS.some((cmd) => cleaned === cmd || cleaned.includes(cmd));
+}
 
 export function findAnswer(queryText) {
   if (!queryText || typeof queryText !== 'string') return null;
   const cleaned = queryText.toLowerCase().trim();
 
-  // 1. Cek eskalasi manual
-  if (ESCALATION_TRIGGERS.some(t => cleaned === t || cleaned.includes(t))) {
+  // 1. Cek eskalasi manual (hanya jika pesan singkat/eksplisit meminta petugas, bukan kalimat konsultasi panjang dengan angka 6 seperti 2026)
+  if (ESCALATION_TRIGGERS.some(t => matchesTrigger(cleaned, t))) {
     return {
       type: 'ESCALATION',
-      reply: `👨‍💼 *Permintaan Diteruskan ke Petugas KPP Pratama Rengat*\n\nPesan Anda telah diteruskan ke antrean Petugas Helpdesk kami. Petugas kami akan membalas langsung percakapan ini sesaat lagi.\n\n_Mohon tunggu sejenak dan tetap pantau chat ini._`,
+      reply: `👨‍💼 *Permintaan Diteruskan ke Petugas KPP Pratama Rengat*\n\nPesan Anda telah diteruskan ke antrean Petugas Helpdesk kami. Petugas kami akan membalas langsung percakapan ini sesaat lagi pada jam kerja (Senin–Jumat, 08.00–16.00 WIB).\n\n_Jika ingin kembali dijawab otomatis oleh Asisten AI kapan saja, ketik: *kembali ke ai*_`,
       category: 'Konsultasi',
       priority: 'P1'
     };
   }
 
-  // 2. Cek kecocokan trigger eksak atau substring
-  for (const item of WA_KNOWLEDGE_BASE) {
-    if (item.triggers.some(trigger => cleaned === trigger || cleaned.includes(trigger))) {
-      return {
-        type: 'MATCH',
-        reply: item.reply,
-        category: item.category,
-        priority: item.priority
-      };
+  // 2. Cek kecocokan menu angka eksak atau frasa menu cepat (pertanyaan bebas panjang diarahkan ke Gemini AI)
+  const isShortCommandOrMenu = cleaned.length <= 35;
+  if (isShortCommandOrMenu) {
+    for (const item of WA_KNOWLEDGE_BASE) {
+      if (item.triggers.some(trigger => matchesTrigger(cleaned, trigger))) {
+        return {
+          type: 'MATCH',
+          reply: item.reply,
+          category: item.category,
+          priority: item.priority
+        };
+      }
     }
   }
 

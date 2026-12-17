@@ -1,2 +1,3 @@
-2026/09/11-14:23:44.498 3d08 Creating DB C:\pajak-rengat\whatsapp-engine\.wwebjs_auth\session\Default\shared_proto_db since it was missing.
-2026/09/11-14:23:44.509 3d08 Reusing MANIFEST C:\pajak-rengat\whatsapp-engine\.wwebjs_auth\session\Default\shared_proto_db/MANIFEST-000001
+2026/12/11-15:32:44.214 149c Reusing MANIFEST C:\pajak-rengat\whatsapp-engine\.wwebjs_auth\session\Default\shared_proto_db/MANIFEST-000001
+2026/12/11-15:32:44.214 149c Recovering log #3
+2026/12/11-15:32:44.215 149c Reusing old log C:\pajak-rengat\whatsapp-engine\.wwebjs_auth\session\Default\shared_proto_db/000003.log 
