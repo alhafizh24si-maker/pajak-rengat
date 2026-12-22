@@ -460,6 +460,48 @@ export async function resetAllTemplates() {
   return supabase.from('templates').delete().not('id', 'is', null);
 }
 
+// ═══════════════════════════════════════════════════
+// STATUS CHAT WHATSAPP (Kontrol Mode Bot <-> Human)
+// ═══════════════════════════════════════════════════
+
+export function normalizeWaSender(rawSender) {
+  let digits = String(rawSender || '').replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0')) {
+    digits = '62' + digits.slice(1);
+  }
+  return digits;
+}
+
+export async function updateStatusChatMode(sender, status) {
+  if (!supabase) return unavailable();
+  const cleanSender = String(sender || '').trim();
+  const cleanStatus = status === 'human' ? 'human' : 'bot';
+  if (!cleanSender) return { data: null, error: new Error('Nomor sender tidak valid.') };
+
+  const { data, error } = await supabase
+    .from('status_chat')
+    .upsert(
+      {
+        sender: cleanSender,
+        status: cleanStatus,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'sender' }
+    )
+    .select()
+    .single();
+
+  return { data, error };
+}
+
+export async function deleteStatusChatRow(sender) {
+  if (!supabase) return unavailable();
+  const cleanSender = String(sender || '').trim();
+  if (!cleanSender) return { data: null, error: new Error('Nomor sender tidak valid.') };
+  return supabase.from('status_chat').delete().eq('sender', cleanSender);
+}
+
 export async function toggleFavorite(id, isFavorite) {
   if (!supabase) return unavailable();
   return supabase
@@ -694,6 +736,14 @@ export function subscribeToTemplates(callback) {
   return supabase
     .channel(uniqueChannel('public:templates'))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'templates' }, (payload) => callback(payload))
+    .subscribe();
+}
+
+export function subscribeToStatusChat(callback) {
+  if (!supabase) return null;
+  return supabase
+    .channel(uniqueChannel('public:status_chat'))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'status_chat' }, (payload) => callback(payload))
     .subscribe();
 }
 

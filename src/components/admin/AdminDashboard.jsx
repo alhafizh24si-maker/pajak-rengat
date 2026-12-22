@@ -39,6 +39,10 @@ import {
   subscribeToNewChats,
   subscribeToNewMessages,
   subscribeToTemplates,
+  subscribeToStatusChat,
+  updateStatusChatMode,
+  deleteStatusChatRow,
+  normalizeWaSender,
   unsubscribe,
 } from '../../services/chatService';
 
@@ -135,8 +139,69 @@ class TabErrorBoundary extends React.Component {
 }
 
 // ── Tab 1: Dashboard Kinerja (Murni dari Supabase) ──
-function OverviewTab({ period, setPeriod, stats }) {
+function OverviewTab({ period, setPeriod, stats, onStatusChatChanged }) {
   const [copiedPlan, setCopiedPlan] = useState(false);
+  const [statusSearch, setStatusSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [updatingSender, setUpdatingSender] = useState(null);
+  const [newSenderInput, setNewSenderInput] = useState('');
+  const [newModeInput, setNewModeInput] = useState('human');
+  const [isAddingSender, setIsAddingSender] = useState(false);
+
+  const waDevices = stats?.waDevices || [];
+  const filteredWaDevices = waDevices.filter((dev) => {
+    const mode = String(dev.status || 'bot').toLowerCase() === 'human' ? 'human' : 'bot';
+    const matchMode = statusFilter === 'all' || mode === statusFilter;
+    const matchQuery = !statusSearch.trim() || String(dev.sender || '').includes(statusSearch.trim());
+    return matchMode && matchQuery;
+  });
+
+  const handleChangeDeviceMode = async (sender, nextStatus) => {
+    setUpdatingSender(sender);
+    try {
+      const { error } = await updateStatusChatMode(sender, nextStatus);
+      if (error) throw error;
+      if (onStatusChatChanged) await onStatusChatChanged();
+    } catch (err) {
+      alert('Gagal mengubah status chat di Supabase: ' + (err?.message || err));
+    } finally {
+      setUpdatingSender(null);
+    }
+  };
+
+  const handleAddOrUpdateSender = async (e) => {
+    e.preventDefault();
+    const clean = normalizeWaSender(newSenderInput);
+    if (!clean || clean.length < 8) {
+      alert('Masukkan nomor WhatsApp yang valid (contoh: 082288336848 atau 6282288336848).');
+      return;
+    }
+    setIsAddingSender(true);
+    try {
+      const { error } = await updateStatusChatMode(clean, newModeInput);
+      if (error) throw error;
+      setNewSenderInput('');
+      if (onStatusChatChanged) await onStatusChatChanged();
+    } catch (err) {
+      alert('Gagal menyimpan nomor ke status_chat: ' + (err?.message || err));
+    } finally {
+      setIsAddingSender(false);
+    }
+  };
+
+  const handleDeleteSender = async (sender) => {
+    if (!window.confirm(`Hapus nomor +${sender} dari tabel status_chat?`)) return;
+    setUpdatingSender(sender);
+    try {
+      const { error } = await deleteStatusChatRow(sender);
+      if (error) throw error;
+      if (onStatusChatChanged) await onStatusChatChanged();
+    } catch (err) {
+      alert('Gagal menghapus nomor dari status_chat: ' + (err?.message || err));
+    } finally {
+      setUpdatingSender(null);
+    }
+  };
 
   const dailyTrend = stats?.dailyTrend || [
     { label: 'Sen', count: 0, pct: 4 },
@@ -406,24 +471,157 @@ function OverviewTab({ period, setPeriod, stats }) {
         </div>
       </div>
 
-      {/* PANEL DEVICE WHATSAPP TERCATAT (n8n + Fonnte -> status_chat) */}
+      {/* PANEL TABEL STATUS CHAT EDITABLE (Kontrol Bot AI <-> Human Mode di Supabase status_chat) */}
       <div className="ad-panel ad-table-panel mb-6">
-        <div className="ad-panel-title">
-          <strong>Perangkat WhatsApp Tercatat (n8n & Fonnte)</strong>
-          <span>{(stats?.waDevices || []).length} nomor di tabel status_chat</span>
+        <div className="ad-panel-title" style={{ flexWrap: 'wrap', gap: '10px' }}>
+          <div>
+            <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+              <BsWhatsapp size={15} color="#16A34A" /> Kontrol Mode Chatbot (Bot AI ↔ Human Mode)
+            </strong>
+            <span style={{ display: 'block', marginTop: '2px' }}>
+              Kelola tabel <code>status_chat</code> Supabase secara langsung — ubah pengirim ke mode petugas manual atau kembalikan ke AI.
+            </span>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <input
+              type="text"
+              value={statusSearch}
+              onChange={(e) => setStatusSearch(e.target.value)}
+              placeholder="Cari nomor WA..."
+              className="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg bg-white outline-none focus:border-blue-500"
+            />
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg bg-white outline-none focus:border-blue-500"
+            >
+              <option value="all">Semua ({waDevices.length})</option>
+              <option value="bot">Mode Bot AI</option>
+              <option value="human">Human Mode</option>
+            </select>
+          </div>
         </div>
-        <div className="ad-table">
-          {stats?.waDevices?.length ? (
-            stats.waDevices.map((dev, idx) => (
-              <div key={dev.sender || idx}>
-                <span>{dev.status || 'bot'}</span>
-                <strong>+{dev.sender}</strong>
-                <b>{dev.updated_at ? formatDate(dev.updated_at) : '-'}</b>
-              </div>
-            ))
+
+        {/* Form Mini Tambah / Atur Nomor WhatsApp */}
+        <form
+          onSubmit={handleAddOrUpdateSender}
+          className="flex flex-wrap items-center gap-2 p-3 mb-4 rounded-xl bg-slate-50 border border-slate-200"
+        >
+          <input
+            type="text"
+            value={newSenderInput}
+            onChange={(e) => setNewSenderInput(e.target.value)}
+            placeholder="Tambah / atur nomor WA (cth: 082288336848)"
+            className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500"
+          />
+          <select
+            value={newModeInput}
+            onChange={(e) => setNewModeInput(e.target.value)}
+            className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-semibold"
+          >
+            <option value="human">👤 Human Mode (Petugas)</option>
+            <option value="bot">🤖 Mode Bot (AI)</option>
+          </select>
+          <button
+            type="submit"
+            disabled={isAddingSender}
+            className="ad-primary-btn"
+            style={{ padding: '7px 14px', fontSize: '12px' }}
+          >
+            {isAddingSender ? 'Menyimpan...' : '+ Simpan Status'}
+          </button>
+        </form>
+
+        {/* Tabel Status Chat Editable */}
+        <div className="overflow-x-auto">
+          {filteredWaDevices.length > 0 ? (
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
+                  <th className="py-2.5 px-3">Nomor Pengirim (sender)</th>
+                  <th className="py-2.5 px-3">Status Aktif</th>
+                  <th className="py-2.5 px-3">Edit Mode Langsung</th>
+                  <th className="py-2.5 px-3">Terakhir Diperbarui</th>
+                  <th className="py-2.5 px-3 text-right">Aksi Cepat</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredWaDevices.map((dev) => {
+                  const isHuman = String(dev.status || 'bot').toLowerCase() === 'human';
+                  const isBusy = updatingSender === dev.sender;
+                  return (
+                    <tr key={dev.sender} className="border-b border-slate-100 hover:bg-slate-50/80 transition-colors">
+                      <td className="py-3 px-3 font-bold text-[#0A2540]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <BsWhatsapp size={13} color="#16A34A" />
+                          +{dev.sender}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-bold text-[11px] ${
+                            isHuman
+                              ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                              : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                          }`}
+                        >
+                          {isHuman ? '👤 Human Mode' : '🤖 Mode Bot (AI)'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <select
+                          value={isHuman ? 'human' : 'bot'}
+                          disabled={isBusy}
+                          onChange={(e) => handleChangeDeviceMode(dev.sender, e.target.value)}
+                          className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white font-semibold text-xs outline-none focus:border-blue-500 cursor-pointer"
+                        >
+                          <option value="bot">bot (Asisten AI)</option>
+                          <option value="human">human (Petugas)</option>
+                        </select>
+                      </td>
+                      <td className="py-3 px-3 text-slate-500">
+                        {dev.updated_at ? formatDate(dev.updated_at) : '-'}
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleChangeDeviceMode(dev.sender, isHuman ? 'bot' : 'human')}
+                            className="px-3 py-1.5 rounded-lg font-bold text-[11px] transition-all cursor-pointer border"
+                            style={{
+                              backgroundColor: isHuman ? '#EFF6FF' : '#FFFBEB',
+                              color: isHuman ? '#1D4ED8' : '#B45309',
+                              borderColor: isHuman ? '#93C5FD' : '#FCD34D',
+                            }}
+                          >
+                            {isBusy
+                              ? 'Menyimpan...'
+                              : isHuman
+                                ? '🤖 Kembalikan ke Bot'
+                                : '👤 Ubah ke Human Mode'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleDeleteSender(dev.sender)}
+                            title="Hapus baris dari status_chat"
+                            className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer"
+                          >
+                            <FiTrash2 size={13} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           ) : (
             <div className="py-5 text-center text-xs text-gray-400">
-              Belum ada nomor WhatsApp tercatat di tabel status_chat.
+              {waDevices.length === 0
+                ? 'Belum ada nomor WhatsApp tercatat di tabel status_chat.'
+                : 'Nomor atau filter mode tidak ditemukan.'}
             </div>
           )}
         </div>
@@ -1208,10 +1406,15 @@ export default function AdminDashboard({ onBack }) {
       fetchDashboard();
     });
 
+    const statusChatChannel = subscribeToStatusChat(() => {
+      fetchDashboard();
+    });
+
     return () => {
       unsubscribe(sessionChannel);
       unsubscribe(messageChannel);
       unsubscribe(templateChannel);
+      unsubscribe(statusChatChannel);
     };
   }, [fetchDashboard]);
 
@@ -1393,7 +1596,9 @@ export default function AdminDashboard({ onBack }) {
           )}
 
           <TabErrorBoundary key={activeTab}>
-            {activeTab === 'overview' && <OverviewTab period={period} setPeriod={setPeriod} stats={stats} />}
+            {activeTab === 'overview' && (
+              <OverviewTab period={period} setPeriod={setPeriod} stats={stats} onStatusChatChanged={fetchDashboard} />
+            )}
             {activeTab === 'templates' && (
               <TemplatesTab onTemplatesChanged={fetchDashboard} isSupabaseReady={isSupabaseConfigured} />
             )}
