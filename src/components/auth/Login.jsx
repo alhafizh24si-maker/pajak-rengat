@@ -38,8 +38,11 @@ export default function Login() {
       const { data, error } = await signIn(email.trim(), password);
 
       if (error) {
-        if (error.message.includes('Invalid login credentials')) {
-          setErrorMsg('Email atau kata sandi tidak valid. Pastikan akun petugas telah terdaftar di Supabase.');
+        const msgLower = String(error.message || '').toLowerCase();
+        if (msgLower.includes('invalid login credentials')) {
+          setErrorMsg('Email atau kata sandi salah. Pastikan akun sudah terdaftar melalui menu Daftar Baru.');
+        } else if (msgLower.includes('email not confirmed')) {
+          setErrorMsg('Email belum terverifikasi di Supabase. Silakan cek kotak masuk Gmail Anda atau daftarkan ulang akun.');
         } else {
           setErrorMsg(error.message || 'Gagal masuk ke sistem.');
         }
@@ -119,10 +122,10 @@ export default function Login() {
             boxShadow: '0 8px 20px rgba(0, 0, 0, 0.25)',
             marginBottom: '16px'
           }}>
-            <img 
-              src={logoDjp} 
-              alt="Logo DJP" 
-              style={{ height: '48px', width: 'auto', objectFit: 'contain' }} 
+            <img
+              src={logoDjp}
+              alt="Logo DJP"
+              style={{ height: '48px', width: 'auto', objectFit: 'contain' }}
             />
           </div>
           <span style={{
@@ -150,8 +153,57 @@ export default function Login() {
             color: '#94A3B8',
             margin: 0
           }}>
-            Sistem Helpdesk Terpadu & WhatsApp Relay
+            Sistem Helpdesk Terpadu & Pusat Kontrol
           </p>
+        </div>
+
+        {/* Tab Switcher (Masuk vs Daftar Baru) */}
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: '1fr 1fr',
+          backgroundColor: 'rgba(0, 0, 0, 0.25)',
+          borderRadius: '12px',
+          padding: '4px',
+          marginBottom: '22px',
+          border: '1px solid rgba(255, 255, 255, 0.08)'
+        }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+              padding: '9px',
+              borderRadius: '9px',
+              backgroundColor: '#0056B3',
+              color: '#FFFFFF',
+              fontSize: '13px',
+              fontWeight: 700,
+              boxShadow: '0 2px 8px rgba(0, 86, 179, 0.4)'
+            }}
+          >
+            <span>🔑</span> Masuk
+          </div>
+          <Link
+            to="/register"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+              padding: '9px',
+              borderRadius: '9px',
+              textDecoration: 'none',
+              fontSize: '13px',
+              fontWeight: 600,
+              color: '#94A3B8',
+              transition: 'all 0.2s ease'
+            }}
+            onMouseOver={(e) => { e.currentTarget.style.color = '#FFFFFF'; }}
+            onMouseOut={(e) => { e.currentTarget.style.color = '#94A3B8'; }}
+          >
+            <span>📝</span> Daftar Baru
+          </Link>
         </div>
 
         {/* Alert Error */}
@@ -184,11 +236,11 @@ export default function Login() {
               color: '#E2E8F0',
               marginBottom: '6px'
             }}>
-              Email Kedinasan Petugas
+              Email / Akun Terdaftar
             </label>
             <input
               type="email"
-              placeholder="nama.petugas@pajak.go.id"
+              placeholder="nama@gmail.com atau petugas@pajak.go.id"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               disabled={isLoading}
@@ -378,10 +430,31 @@ export default function Login() {
           Jelajahi seluruh fitur panel kontrol, analitik IKM, dan helpdesk tanpa akun Supabase.
         </p>
 
+        <div style={{
+          marginTop: '18px',
+          textAlign: 'center',
+          fontSize: '13px',
+          color: '#94A3B8'
+        }}>
+          Belum punya akun petugas?{' '}
+          <Link
+            to="/register"
+            style={{
+              color: '#FFD100',
+              fontWeight: 600,
+              textDecoration: 'none'
+            }}
+            onMouseOver={(e) => e.currentTarget.style.textDecoration = 'underline'}
+            onMouseOut={(e) => e.currentTarget.style.textDecoration = 'none'}
+          >
+            Daftar di sini
+          </Link>
+        </div>
+
         {/* Footer Navigation */}
         <div style={{
-          marginTop: '22px',
-          paddingTop: '18px',
+          marginTop: '18px',
+          paddingTop: '16px',
           borderTop: '1px solid rgba(255, 255, 255, 0.1)',
           textAlign: 'center'
         }}>

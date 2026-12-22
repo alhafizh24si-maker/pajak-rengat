@@ -8,6 +8,7 @@ export default function Register() {
   const navigate = useNavigate();
   const location = useLocation();
 
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -29,8 +30,9 @@ export default function Register() {
     setErrorMsg('');
     setSuccessMsg('');
 
-    const trimmedEmail = email.trim();
+    const trimmedEmail = email.trim().toLowerCase();
     const trimmedPassword = password.trim();
+    const trimmedName = fullName.trim() || trimmedEmail.split('@')[0] || 'Petugas DJP';
 
     if (!trimmedEmail || !trimmedPassword) {
       setErrorMsg('Email/Gmail dan kata sandi wajib diisi.');
@@ -45,18 +47,19 @@ export default function Register() {
     setIsLoading(true);
 
     try {
-      // Ambil bagian nama dari email untuk default profile name
-      const defaultName = trimmedEmail.split('@')[0] || 'Petugas DJP';
       const metadata = {
-        full_name: defaultName,
+        full_name: trimmedName,
         role: 'petugas',
       };
 
       const { data, error } = await signUp(trimmedEmail, trimmedPassword, metadata);
 
       if (error) {
-        if (error.message?.toLowerCase().includes('already registered') || error.status === 422) {
-          setErrorMsg('Email ini sudah terdaftar. Silakan gunakan menu Masuk.');
+        const msgLower = String(error.message || '').toLowerCase();
+        if (msgLower.includes('already') || error.status === 422 || error.status === 409) {
+          setErrorMsg('Email ini sudah terdaftar di database. Silakan langsung gunakan menu Masuk.');
+        } else if (msgLower.includes('rate limit')) {
+          setErrorMsg('Batas pengiriman email verifikasi Supabase tercapai. Pastikan server API aktif atau matikan "Confirm Email" di Supabase Dashboard.');
         } else {
           setErrorMsg(error.message || 'Gagal mendaftarkan akun.');
         }
@@ -64,15 +67,13 @@ export default function Register() {
         return;
       }
 
-      // Supabase behavior: jika email confirmation dinonaktifkan, session otomatis terbentuk
       if (data?.session) {
-        setSuccessMsg('Pendaftaran berhasil! Mengalihkan ke Panel Petugas...');
+        setSuccessMsg('Pendaftaran berhasil & akun tersimpan di database! Mengalihkan ke Panel Petugas...');
         setTimeout(() => {
           navigate(destination, { replace: true });
-        }, 1200);
+        }, 900);
       } else {
-        // Jika confirmation email aktif
-        setSuccessMsg('Akun berhasil didaftarkan! Silakan cek kotak masuk email/Gmail Anda jika diperlukan aktivasi, atau langsung masuk.');
+        setSuccessMsg('Akun berhasil didaftarkan ke database! Silakan masuk menggunakan menu Masuk.');
         setIsLoading(false);
       }
     } catch (err) {
@@ -145,10 +146,10 @@ export default function Register() {
             boxShadow: '0 8px 20px rgba(0, 0, 0, 0.25)',
             marginBottom: '14px'
           }}>
-            <img 
-              src={logoDjp} 
-              alt="Logo DJP" 
-              style={{ height: '46px', width: 'auto', objectFit: 'contain' }} 
+            <img
+              src={logoDjp}
+              alt="Logo DJP"
+              style={{ height: '46px', width: 'auto', objectFit: 'contain' }}
             />
           </div>
           <span style={{
@@ -286,8 +287,47 @@ export default function Register() {
           </div>
         )}
 
-        {/* Form Register: Hanya Gmail dan Password */}
+        {/* Form Register */}
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div>
+            <label style={{
+              display: 'block',
+              fontSize: '13px',
+              fontWeight: 500,
+              color: '#E2E8F0',
+              marginBottom: '6px'
+            }}>
+              Nama Petugas (Opsional)
+            </label>
+            <input
+              type="text"
+              placeholder="cth: Satria Pratama"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              disabled={isLoading}
+              style={{
+                width: '100%',
+                padding: '12px 14px',
+                borderRadius: '10px',
+                border: '1px solid rgba(255, 255, 255, 0.15)',
+                backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                color: '#FFFFFF',
+                fontSize: '14px',
+                outline: 'none',
+                boxSizing: 'border-box',
+                transition: 'border-color 0.2s, background 0.2s'
+              }}
+              onFocus={(e) => {
+                e.target.style.borderColor = '#0056B3';
+                e.target.style.backgroundColor = 'rgba(255, 255, 255, 0.1)';
+              }}
+              onBlur={(e) => {
+                e.target.style.borderColor = 'rgba(255, 255, 255, 0.15)';
+                e.target.style.backgroundColor = 'rgba(255, 255, 255, 0.06)';
+              }}
+            />
+          </div>
+
           <div>
             <label style={{
               display: 'block',
