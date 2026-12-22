@@ -143,12 +143,12 @@ export async function updateChatSession(sessionId, updateData = {}) {
 
 export async function ensureChatSession(sessionId, channel = 'web') {
   if (!supabase) return unavailable();
-  return supabase.from('chat_sessions').upsert({ 
-    session_id: sessionId, 
-    channel, 
-    status: 'active', 
-    started_at: new Date().toISOString(), 
-    updated_at: new Date().toISOString() 
+  return supabase.from('chat_sessions').upsert({
+    session_id: sessionId,
+    channel,
+    status: 'active',
+    started_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
   }, { onConflict: 'session_id', ignoreDuplicates: true });
 }
 
@@ -408,10 +408,10 @@ export async function createTemplate(template) {
     (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
       : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-          const r = (Math.random() * 16) | 0;
-          const v = c === 'x' ? r : (r & 0x3) | 0x8;
-          return v.toString(16);
-        }));
+        const r = (Math.random() * 16) | 0;
+        const v = c === 'x' ? r : (r & 0x3) | 0x8;
+        return v.toString(16);
+      }));
 
   const keywords = Array.isArray(template.keywords)
     ? template.keywords

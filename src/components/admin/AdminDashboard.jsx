@@ -851,9 +851,9 @@ function TemplatesTab({ onTemplatesChanged, isSupabaseReady }) {
       const tagsArray = Array.isArray(editingTemplate.tags)
         ? editingTemplate.tags
         : String(editingTemplate.tags || '')
-            .split(',')
-            .map((t) => t.trim().replace(/^#/, ''))
-            .filter(Boolean);
+          .split(',')
+          .map((t) => t.trim().replace(/^#/, ''))
+          .filter(Boolean);
 
       const { data, error } = await updateTemplate(editingTemplate.id, {
         title: editingTemplate.title.trim(),
@@ -1446,11 +1446,10 @@ export default function AdminDashboard({ onBack }) {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`ad-nav-item w-full flex items-center gap-3 px-4 py-3 rounded-xl text-[13px] font-semibold transition-all ${
-                activeTab === tab.id
-                  ? 'active bg-white/10 text-white shadow-inner border-l-4 border-[#FFC700]'
-                  : 'text-blue-200 hover:bg-white/5 hover:text-white border-l-4 border-transparent'
-              }`}
+              className={`ad-nav-item w-full flex items-center gap-3 px-4 py-3 rounded-xl text-[13px] font-semibold transition-all ${activeTab === tab.id
+                ? 'active bg-white/10 text-white shadow-inner border-l-4 border-[#FFC700]'
+                : 'text-blue-200 hover:bg-white/5 hover:text-white border-l-4 border-transparent'
+                }`}
             >
               <span className="ad-nav-icon text-lg flex items-center justify-center">
                 <tab.Icon size={18} />
@@ -1556,9 +1555,8 @@ export default function AdminDashboard({ onBack }) {
                     <span className="ad-dot-ping animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
                   )}
                   <span
-                    className={`ad-dot-solid relative inline-flex rounded-full h-2.5 w-2.5 ${
-                      isConnected ? 'bg-green-500' : 'bg-red-400'
-                    }`}
+                    className={`ad-dot-solid relative inline-flex rounded-full h-2.5 w-2.5 ${isConnected ? 'bg-green-500' : 'bg-red-400'
+                      }`}
                   ></span>
                 </span>
                 <span className={isConnected ? 'text-green-700' : 'text-red-600'}>
