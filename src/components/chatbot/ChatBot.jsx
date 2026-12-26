@@ -728,19 +728,28 @@ const ChatBot = ({ onMinimize, onClose, onClearChat, onNewBotMessage }) => {
   };
 
   const handleSurveySubmit = async (surveyData) => {
-    await submitSatisfactionSurvey({
-      sessionId: surveyData.sessionId || sessionId,
+    const targetSessionId = surveyData.sessionId || sessionId || generateSessionId();
+    if (!sessionId) {
+      setSessionId(targetSessionId);
+      localStorage.setItem('kpp_rengat_session_id', targetSessionId);
+    }
+
+    const result = await submitSatisfactionSurvey({
+      sessionId: targetSessionId,
+      wpName: surveyData.wpName,
       rating: surveyData.rating,
       feedback: surveyData.feedback,
       tags: surveyData.tags,
     });
-    setHasRated(true);
-    if (sessionId) {
-      localStorage.setItem(`kpp_rengat_rated_${sessionId}`, 'true');
+    if (result?.error) {
+      throw result.error;
     }
+
+    setHasRated(true);
+    localStorage.setItem(`kpp_rengat_rated_${targetSessionId}`, 'true');
     const thankMsg = {
       sender: 'BOT',
-      text: `⭐ Terima kasih atas penilaian ${surveyData.rating}/5 Bintang Anda! Masukan Anda sangat berarti bagi peningkatan mutu layanan KPP Pratama Rengat.`,
+      text: `⭐ Terima kasih${surveyData.wpName ? `, ${surveyData.wpName},` : ''} atas penilaian ${surveyData.rating}/5 Bintang Anda! Masukan Anda sangat berarti bagi peningkatan mutu layanan KPP Pratama Rengat.`,
       timestamp: Date.now(),
       timeString: formatTime(new Date()),
     };

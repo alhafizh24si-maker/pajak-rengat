@@ -5,7 +5,6 @@ import kppRengatImg from "../assets/img/KPP Pratama Rengat.jpg";
 import ChatWidget from "../components/chatbot/ChatWidget";
 import FloatingWhatsApp from "../components/ui/FloatingWhatsApp";
 import TaxCalculator from "../components/ui/TaxCalculator";
-import ServiceTrackerModal from "../components/ui/ServiceTrackerModal";
 import ServiceDetailModal from "../components/ui/ServiceDetailModal";
 import { marqueeItems, services, faqs, announcements, newsItems, flowSteps, quickLinks, emergencyContacts, slaMetrics, verifiedChannels } from "../data/mockData";
 import { getOfficeStatus } from "../utils/officeHours";
@@ -90,7 +89,6 @@ function TaxPortal() {
   const [showScamModal, setShowScamModal] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
-  const [showTrackerModal, setShowTrackerModal] = useState(false);
   const [selectedDetailService, setSelectedDetailService] = useState(null);
   const [officeStatus, setOfficeStatus] = useState(() => getOfficeStatus());
   const [showBackToTop, setShowBackToTop] = useState(false);
@@ -135,8 +133,6 @@ function TaxPortal() {
       if (e.key === 'Escape' || e.key === 'Esc') {
         if (selectedDetailService) {
           setSelectedDetailService(null);
-        } else if (showTrackerModal) {
-          setShowTrackerModal(false);
         } else if (showScamModal) {
           setShowScamModal(false);
         } else if (isSearchOpen) {
@@ -146,7 +142,7 @@ function TaxPortal() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedDetailService, showTrackerModal, showScamModal, isSearchOpen]);
+  }, [selectedDetailService, showScamModal, isSearchOpen]);
 
 
   const currentNews = activeNewsTab === "pengumuman" ? announcements : newsItems;
@@ -231,27 +227,6 @@ function TaxPortal() {
                 aria-label="Toggle Dark Mode"
               >
                 {isDarkMode ? <FiSun size={17} color="#FFD100" /> : <FiMoon size={17} />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowTrackerModal(true)}
-                className="topbar-link"
-                style={{
-                  background: 'rgba(255, 255, 255, 0.12)',
-                  border: '1px solid rgba(255, 255, 255, 0.25)',
-                  color: '#FFFFFF',
-                  padding: '6px 12px',
-                  borderRadius: '6px',
-                  fontWeight: 600,
-                  fontSize: '0.85rem',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-              >
-                <FiSearch size={14} />
-                <span>Lacak Berkas</span>
               </button>
               <Link to="/login" className="topbar-link topbar-admin-btn" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                 <FiShield size={14} />
@@ -470,10 +445,6 @@ function TaxPortal() {
             </form>
             <div className="welcome-actions">
               <button className="btn-primary-hero" onClick={() => document.getElementById('layanan')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Jelajahi Layanan</button>
-              <button className="btn-outline-hero" onClick={() => setShowTrackerModal(true)}>
-                <FormalIcon name="search" size={15} />
-                <span>Lacak Berkas</span>
-              </button>
               <button className="btn-outline-hero" onClick={() => document.getElementById('faq')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
                 <FormalIcon name="help" size={15} />
                 <span>Lihat FAQ</span>
@@ -978,10 +949,6 @@ function TaxPortal() {
         <div className="footer-bottom"><div className="footer-bottom-inner"><div className="footer-bottom-left"><p>© {new Date().getFullYear()} KPP Pratama Rengat — Direktorat Jenderal Pajak, Kementerian Keuangan RI</p></div></div></div>
       </footer>
 
-      <ServiceTrackerModal
-        isOpen={showTrackerModal}
-        onClose={() => setShowTrackerModal(false)}
-      />
       <ServiceDetailModal
         service={selectedDetailService}
         isOpen={Boolean(selectedDetailService)}

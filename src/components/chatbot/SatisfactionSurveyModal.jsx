@@ -32,8 +32,16 @@ export default function SatisfactionSurveyModal({
 }) {
   const [rating, setRating] = useState(5);
   const [hoverRating, setHoverRating] = useState(null);
+  const [wpName, setWpName] = useState(() => {
+    try {
+      return localStorage.getItem('kpp_rengat_wp_name') || '';
+    } catch {
+      return '';
+    }
+  });
   const [selectedTags, setSelectedTags] = useState([]);
   const [feedbackText, setFeedbackText] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
 
@@ -54,9 +62,22 @@ export default function SatisfactionSurveyModal({
     if (isSubmitting) return;
 
     setIsSubmitting(true);
+    setErrorMsg('');
     try {
+      const cleanName = wpName.trim();
+      try {
+        if (cleanName) {
+          localStorage.setItem('kpp_rengat_wp_name', cleanName);
+        } else {
+          localStorage.removeItem('kpp_rengat_wp_name');
+        }
+      } catch {
+        // Abaikan error akses localStorage
+      }
+
       await onSubmit({
         sessionId,
+        wpName: cleanName,
         rating,
         tags: selectedTags,
         feedback: feedbackText.trim(),
@@ -67,6 +88,7 @@ export default function SatisfactionSurveyModal({
       }, 2200);
     } catch (err) {
       console.error('Error submitting survey:', err);
+      setErrorMsg(err?.message || 'Gagal mengirim penilaian ke database. Silakan coba lagi.');
       setIsSubmitting(false);
     }
   };
@@ -318,6 +340,45 @@ export default function SatisfactionSurveyModal({
               </div>
             </div>
 
+            {/* Identitas Singkat Guest (Opsional) */}
+            <div>
+              <label
+                style={{
+                  display: 'block',
+                  fontSize: '11px',
+                  fontWeight: '700',
+                  color: '#475569',
+                  marginBottom: '6px',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.4px',
+                }}
+              >
+                Nama atau ID / Inisial Wajib Pajak (Opsional)
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={wpName}
+                onChange={(e) => setWpName(e.target.value)}
+                placeholder="Contoh: Budi Santoso / NPWP 4 digit akhir"
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  padding: '9px 12px',
+                  fontSize: '12px',
+                  borderRadius: '10px',
+                  border: '1px solid #CBD5E1',
+                  backgroundColor: '#F8FAFC',
+                  color: '#0F172A',
+                  outline: 'none',
+                  fontFamily: 'inherit',
+                  transition: 'border-color 0.15s',
+                }}
+                onFocus={(e) => (e.target.style.borderColor = '#173459')}
+                onBlur={(e) => (e.target.style.borderColor = '#CBD5E1')}
+              />
+            </div>
+
             {/* Kolom Ulasan / Saran */}
             <div>
               <label
@@ -356,6 +417,22 @@ export default function SatisfactionSurveyModal({
                 onBlur={(e) => (e.target.style.borderColor = '#CBD5E1')}
               />
             </div>
+
+            {errorMsg && (
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  backgroundColor: '#FEF2F2',
+                  border: '1px solid #FECACA',
+                  color: '#B91C1C',
+                  fontSize: '11px',
+                  fontWeight: '600',
+                }}
+              >
+                {errorMsg}
+              </div>
+            )}
 
             {/* Tombol Aksi */}
             <div

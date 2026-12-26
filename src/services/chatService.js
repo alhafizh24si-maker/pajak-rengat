@@ -668,11 +668,14 @@ export async function toggleFavorite(id, isFavorite) {
   }
 }
 
-export async function submitSatisfactionSurvey({ sessionId, rating, feedback = '', tags = [] }) {
+export async function submitSatisfactionSurvey({ sessionId, wpName = '', rating, feedback = '', tags = [] }) {
   if (!supabase) {
     return unavailable('Supabase belum aktif, survei tidak dapat disimpan ke database.');
   }
   try {
+    const activeSessionId = sessionId || generateSessionId();
+    const cleanWpName = String(wpName || '').trim() || null;
+    const now = new Date().toISOString();
     const combinedFeedback = [
       Array.isArray(tags) && tags.length > 0 ? `[${tags.join(', ')}]` : '',
       feedback ? feedback.trim() : '',
@@ -680,31 +683,34 @@ export async function submitSatisfactionSurvey({ sessionId, rating, feedback = '
       .filter(Boolean)
       .join(' ');
 
+    const upsertPayload = {
+      session_id: activeSessionId,
+      csat_rating: rating,
+      feedback: combinedFeedback || null,
+      rated_at: now,
+      updated_at: now,
+    };
+    if (cleanWpName) {
+      upsertPayload.wp_name = cleanWpName;
+    }
+
     const { data, error } = await supabase
       .from('chat_sessions')
-      .upsert(
-        {
-          session_id: sessionId,
-          csat_rating: rating,
-          feedback: combinedFeedback || null,
-          rated_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'session_id' }
-      );
+      .upsert(upsertPayload, { onConflict: 'session_id' });
 
     if (error) {
       console.warn('[submitSatisfactionSurvey] Supabase upsert notice:', error?.message);
       return { data: null, error };
     }
 
+    const respondentLabel = cleanWpName || 'Wajib Pajak';
     await supabase.from('chat_messages').insert([
       {
-        session_id: sessionId,
+        session_id: activeSessionId,
         role: 'system',
-        text: `⭐ Wajib Pajak memberikan penilaian IKM: ${rating}/5 Bintang.${combinedFeedback ? ` Ulasan: "${combinedFeedback}"` : ''}`,
-        content: `⭐ Wajib Pajak memberikan penilaian IKM: ${rating}/5 Bintang.${combinedFeedback ? ` Ulasan: "${combinedFeedback}"` : ''}`,
-        created_at: new Date().toISOString(),
+        text: `⭐ ${respondentLabel} memberikan penilaian IKM: ${rating}/5 Bintang.${combinedFeedback ? ` Ulasan: "${combinedFeedback}"` : ''}`,
+        content: `⭐ ${respondentLabel} memberikan penilaian IKM: ${rating}/5 Bintang.${combinedFeedback ? ` Ulasan: "${combinedFeedback}"` : ''}`,
+        created_at: now,
         message_status: 'sent',
       },
     ]);
