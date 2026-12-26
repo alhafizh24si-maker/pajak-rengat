@@ -559,11 +559,10 @@ function OverviewTab({ period, setPeriod, stats, onStatusChatChanged }) {
                       </td>
                       <td className="py-3 px-3">
                         <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-bold text-[11px] ${
-                            isHuman
-                              ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                              : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                          }`}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-bold text-[11px] ${isHuman
+                            ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                            : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            }`}
                         >
                           {isHuman ? '👤 Human Mode' : '🤖 Mode Bot (AI)'}
                         </span>
