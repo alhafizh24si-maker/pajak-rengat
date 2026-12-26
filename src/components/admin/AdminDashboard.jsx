@@ -761,7 +761,6 @@ function TemplatesTab({ onTemplatesChanged, isSupabaseReady }) {
     const result = await getTemplates();
     if (result?.error) {
       setLoadError(result.error.message || 'Gagal memuat template dari Supabase.');
-      setTemplates([]);
     } else {
       const list = result?.templates || [];
       setTemplates(list);
@@ -870,6 +869,7 @@ function TemplatesTab({ onTemplatesChanged, isSupabaseReady }) {
       if (onTemplatesChanged) onTemplatesChanged();
     } catch (err) {
       console.error('Failed to update template:', err);
+      setIsSaving(false);
       alert('Gagal menyimpan perubahan ke Supabase: ' + (err.message || err));
     } finally {
       setIsSaving(false);
@@ -912,9 +912,11 @@ function TemplatesTab({ onTemplatesChanged, isSupabaseReady }) {
       setIsAddingNew(false);
       setNewTemplateForm({ title: '', category: 'SPT', priority: 'P2', tags: '', template: '' });
       if (onTemplatesChanged) onTemplatesChanged();
+      setIsSaving(false);
       alert('✓ Template berhasil disimpan ke database Supabase!');
     } catch (err) {
       console.error('Failed to create template:', err);
+      setIsSaving(false);
       alert('Gagal menyimpan template ke Supabase: ' + (err.message || err));
     } finally {
       setIsSaving(false);
@@ -934,6 +936,7 @@ function TemplatesTab({ onTemplatesChanged, isSupabaseReady }) {
       setSelectedId(nextList[0]?.id || null);
       if (onTemplatesChanged) onTemplatesChanged();
     } catch (err) {
+      setIsSaving(false);
       alert('Gagal menghapus template di Supabase: ' + (err.message || err));
     } finally {
       setIsSaving(false);
@@ -941,7 +944,11 @@ function TemplatesTab({ onTemplatesChanged, isSupabaseReady }) {
   };
 
   const handleResetTemplates = async () => {
-    if (!window.confirm('Yakin ingin MERESET (menghapus semua) data template dari database Supabase? Tindakan ini tidak dapat dibatalkan.')) {
+    if (
+      !window.confirm(
+        'Yakin ingin MENGOSONGKAN (menghapus semua) template di database Supabase?\n\nPerhatian: Semua template yang tersimpan akan terhapus permanen.'
+      )
+    ) {
       return;
     }
 
@@ -953,9 +960,11 @@ function TemplatesTab({ onTemplatesChanged, isSupabaseReady }) {
       setSelectedId(null);
       setEditingTemplate(null);
       if (onTemplatesChanged) onTemplatesChanged();
-      alert('✓ Seluruh template berhasil direset (dikosongkan) di Supabase.');
+      setIsSaving(false);
+      alert('✓ Seluruh template berhasil dikosongkan di Supabase.');
     } catch (err) {
-      alert('Gagal mereset template di Supabase: ' + (err.message || err));
+      setIsSaving(false);
+      alert('Gagal mengosongkan template di Supabase: ' + (err.message || err));
     } finally {
       setIsSaving(false);
     }
@@ -1011,10 +1020,10 @@ function TemplatesTab({ onTemplatesChanged, isSupabaseReady }) {
           className="ad-ghost-btn"
           onClick={handleResetTemplates}
           disabled={isSaving || !isSupabaseReady || templates.length === 0}
-          title="Kosongkan seluruh template di Supabase"
+          title="Hapus & kosongkan seluruh daftar template di Supabase"
           style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#DC2626', borderColor: '#FECACA' }}
         >
-          <FiTrash2 size={13} /> Reset Template
+          <FiTrash2 size={13} /> Kosongkan Semua
         </button>
         <button
           className="ad-primary-btn"

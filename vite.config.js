@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import chatHandler from './api/chat.js';
 import registerHandler from './api/register.js';
+import templatesHandler from './api/templates.js';
 
 function createJsonMiddleware(handler, fallbackPayload = { error: 'Internal Error' }) {
   return (req, res) => {
@@ -92,6 +93,12 @@ export default defineConfig(({ mode }) => {
             '/api/register',
             createJsonMiddleware(registerHandler, {
               error: 'Gagal menghubungi endpoint registrasi.',
+            })
+          );
+          server.middlewares.use(
+            '/api/templates',
+            createJsonMiddleware(templatesHandler, {
+              error: 'Gagal menghubungi endpoint templates.',
             })
           );
         },

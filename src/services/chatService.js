@@ -316,7 +316,64 @@ export async function processMessage(sessionId, text, channel = 'web') {
   };
 }
 
+async function callTemplatesApi(payload) {
+  if (typeof fetch !== 'function') {
+    return { fallback: true };
+  }
+
+  try {
+    const response = await fetch('/api/templates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    const result = contentType.includes('application/json')
+      ? await response.json().catch(() => ({}))
+      : {};
+
+    if (!response.ok) {
+      if (
+        result?.fallbackToClient ||
+        response.status === 404 ||
+        response.status === 501 ||
+        !contentType.includes('application/json')
+      ) {
+        return { fallback: true };
+      }
+      return {
+        fallback: false,
+        error: new Error(result?.error || `Gagal memproses template (HTTP ${response.status})`),
+      };
+    }
+
+    return { fallback: false, payload: result, error: null };
+  } catch {
+    return { fallback: true };
+  }
+}
+
 export async function getTemplates({ search = '', category = 'Semua', favorite = false } = {}) {
+  const apiRes = await callTemplatesApi({ action: 'list', search, category, favorite });
+  if (!apiRes.fallback) {
+    if (apiRes.error) {
+      return { templates: [], error: apiRes.error };
+    }
+    const rows = (apiRes.payload?.templates || apiRes.payload?.data || []).map(normalizeTemplate);
+    const q = String(search || '').trim().toLowerCase();
+    const filtered = rows.filter((item) => {
+      if (category && category !== 'Semua' && item.category !== category) return false;
+      if (favorite && !item.isFavorite) return false;
+      if (q) {
+        const haystack = `${item.title} ${item.template} ${item.category}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+    return { templates: filtered, error: null };
+  }
+
   if (!supabase) {
     return { templates: [], error: new Error('Supabase belum dikonfigurasi.') };
   }
@@ -350,29 +407,55 @@ export async function getTemplates({ search = '', category = 'Semua', favorite =
 }
 
 export async function updateTemplate(id, updates) {
-  if (!supabase) return unavailable();
   if (!id) return { data: null, error: new Error('ID template tidak valid') };
 
-  const payload = {
-    updated_at: new Date().toISOString(),
-  };
-  if (updates.title !== undefined) payload.title = updates.title;
-  if (updates.category !== undefined) payload.category = updates.category;
-  if (updates.priority !== undefined) payload.priority = priorityToInt(updates.priority);
-  if (updates.tags !== undefined) payload.keywords = updates.tags;
-  if (updates.keywords !== undefined) payload.keywords = updates.keywords;
-  if (updates.template !== undefined) payload.content = updates.template;
-  if (updates.content !== undefined) payload.content = updates.content;
-  if (updates.isFavorite !== undefined) payload.is_favorite = Boolean(updates.isFavorite);
+  const apiRes = await callTemplatesApi({ action: 'update', id, ...updates });
+  if (!apiRes.fallback) {
+    if (apiRes.error) {
+      return { data: null, error: apiRes.error };
+    }
+    const row = apiRes.payload?.data || apiRes.payload?.template || null;
+    return { data: row ? normalizeTemplate(row) : null, error: null };
+  }
 
-  const { data, error } = await supabase
-    .from('templates')
-    .update(payload)
-    .eq('id', id)
-    .select()
-    .single();
+  if (!supabase) return unavailable();
 
-  return { data: error || !data ? null : normalizeTemplate(data), error };
+  try {
+    // Ambil row saat ini terlebih dahulu lalu gunakan upsert (HTTP POST) agar tidak memakai HTTP PATCH
+    const { data: existing, error: fetchError } = await supabase
+      .from('templates')
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (fetchError || !existing) {
+      return { data: null, error: fetchError || new Error('Template tidak ditemukan di Supabase.') };
+    }
+
+    const payload = {
+      ...existing,
+      id,
+      updated_at: new Date().toISOString(),
+    };
+    if (updates.title !== undefined) payload.title = updates.title;
+    if (updates.category !== undefined) payload.category = updates.category;
+    if (updates.priority !== undefined) payload.priority = priorityToInt(updates.priority);
+    if (updates.tags !== undefined) payload.keywords = updates.tags;
+    if (updates.keywords !== undefined) payload.keywords = updates.keywords;
+    if (updates.template !== undefined) payload.content = updates.template;
+    if (updates.content !== undefined) payload.content = updates.content;
+    if (updates.isFavorite !== undefined) payload.is_favorite = Boolean(updates.isFavorite);
+
+    const { data, error } = await supabase
+      .from('templates')
+      .upsert(payload, { onConflict: 'id' })
+      .select()
+      .single();
+
+    return { data: error || !data ? null : normalizeTemplate(data), error };
+  } catch (err) {
+    return { data: null, error: err };
+  }
 }
 
 export async function getSessionMessages(sessionId) {
@@ -394,8 +477,6 @@ export async function getAllCategories() {
 }
 
 export async function createTemplate(template) {
-  if (!supabase) return unavailable();
-
   const title = (template.title || '').trim();
   const content = (template.content || template.template || '').trim();
   if (!title || !content) {
@@ -419,6 +500,30 @@ export async function createTemplate(template) {
       ? template.tags
       : [];
 
+  const category = template.category || 'Umum';
+  const priority = template.priority || 'P3';
+  const isFavorite = Boolean(template.isFavorite);
+
+  const apiRes = await callTemplatesApi({
+    action: 'create',
+    id: generatedId,
+    title,
+    category,
+    content,
+    keywords,
+    priority,
+    isFavorite,
+  });
+  if (!apiRes.fallback) {
+    if (apiRes.error) {
+      return { data: null, error: apiRes.error };
+    }
+    const row = apiRes.payload?.data || apiRes.payload?.template || null;
+    return { data: row ? normalizeTemplate(row) : null, error: null };
+  }
+
+  if (!supabase) return unavailable();
+
   const now = new Date().toISOString();
 
   try {
@@ -427,12 +532,12 @@ export async function createTemplate(template) {
       .insert({
         id: generatedId,
         title,
-        category: template.category || 'Umum',
+        category,
         content,
         keywords,
-        priority: priorityToInt(template.priority || 'P3'),
+        priority: priorityToInt(priority),
         use_count: 0,
-        is_favorite: Boolean(template.isFavorite),
+        is_favorite: isFavorite,
         is_active: true,
         created_at: now,
         updated_at: now,
@@ -451,11 +556,23 @@ export async function createTemplate(template) {
 }
 
 export async function deleteTemplate(id) {
+  if (!id) return { data: null, error: new Error('ID template tidak valid') };
+
+  const apiRes = await callTemplatesApi({ action: 'delete', id });
+  if (!apiRes.fallback) {
+    return { data: apiRes.payload?.data || null, error: apiRes.error || null };
+  }
+
   if (!supabase) return unavailable();
   return supabase.from('templates').delete().eq('id', id);
 }
 
 export async function resetAllTemplates() {
+  const apiRes = await callTemplatesApi({ action: 'reset' });
+  if (!apiRes.fallback) {
+    return { data: apiRes.payload?.data || null, error: apiRes.error || null };
+  }
+
   if (!supabase) return unavailable();
   return supabase.from('templates').delete().not('id', 'is', null);
 }
@@ -503,13 +620,52 @@ export async function deleteStatusChatRow(sender) {
 }
 
 export async function toggleFavorite(id, isFavorite) {
+  if (!id) return { data: null, error: new Error('ID template tidak valid') };
+
+  const apiRes = await callTemplatesApi({
+    action: 'toggleFavorite',
+    id,
+    isFavorite: Boolean(isFavorite),
+  });
+  if (!apiRes.fallback) {
+    if (apiRes.error) {
+      return { data: null, error: apiRes.error };
+    }
+    const row = apiRes.payload?.data || apiRes.payload?.template || null;
+    return { data: row ? normalizeTemplate(row) : null, error: null };
+  }
+
   if (!supabase) return unavailable();
-  return supabase
-    .from('templates')
-    .update({ is_favorite: Boolean(isFavorite), updated_at: new Date().toISOString() })
-    .eq('id', id)
-    .select()
-    .single();
+
+  try {
+    const { data: existing, error: fetchError } = await supabase
+      .from('templates')
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (fetchError || !existing) {
+      return { data: null, error: fetchError || new Error('Template tidak ditemukan di Supabase.') };
+    }
+
+    const { data, error } = await supabase
+      .from('templates')
+      .upsert(
+        {
+          ...existing,
+          id,
+          is_favorite: Boolean(isFavorite),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      )
+      .select()
+      .single();
+
+    return { data: error || !data ? null : normalizeTemplate(data), error };
+  } catch (err) {
+    return { data: null, error: err };
+  }
 }
 
 export async function submitSatisfactionSurvey({ sessionId, rating, feedback = '', tags = [] }) {
